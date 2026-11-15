@@ -215,6 +215,21 @@
   .type-btn.active[data-type="โอน"]{background:var(--blue-soft);border-color:var(--blue);color:var(--blue);}
   button.submit{width:100%;padding:10px 0;border-radius:8px;border:none;background:var(--text);color:#fff;font-weight:600;font-size:13.5px;cursor:pointer;}
   button.submit:disabled{opacity:.5;}
+  .rvc{margin-top:14px;background:var(--card);border:1.5px solid #bfdbfe;border-radius:14px;padding:14px;box-shadow:0 6px 20px rgba(15,23,42,.08);}
+  .rvc.w{border-color:#fcd34d;}
+  .rvc .rv-b{background:#eff6ff;color:#1d4ed8;border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:600;margin-bottom:10px;}
+  .rvc.w .rv-b{background:#fffbeb;color:#b45309;}
+  .rvc .rv-top{display:flex;align-items:baseline;justify-content:space-between;}
+  .rvc .rv-amt{font-size:26px;font-weight:800;letter-spacing:-.5px;}
+  .rvc .rv-amt.e{color:var(--expense);}.rvc .rv-amt.i{color:var(--income);}
+  .rvc .rv-tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--bg);}
+  .rvc .rv-row{font-size:13px;line-height:1.75;}.rvc .rv-row span{display:inline-block;width:64px;color:var(--muted);font-size:12px;}
+  .rvc .rv-bal{margin-top:8px;background:var(--bg);border-radius:10px;padding:8px 10px;font-size:12.5px;display:flex;justify-content:space-between;}
+  .rvc .rv-wn{margin-top:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.7;color:#92400e;}
+  .rvc .rv-act{display:flex;gap:8px;margin-top:12px;}
+  .rvc .rv-act button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;}
+  .rvc .rv-act .ok{flex:1.6;background:#1e293b;border-color:#1e293b;color:#fff;}
+  .rvc .rv-act .no{color:var(--expense);}
   button.small-btn{padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:11.5px;cursor:pointer;}
 
   .tabs{display:flex;flex-direction:column;gap:6px;}
@@ -431,7 +446,14 @@
             <div><label class="field-label">หมายเหตุ</label><input type="text" id="fNote" placeholder="เช่น ข้าวเยง"></div>
           </div>
           <div class="form-row" id="accountField">
-            <div style="flex:1;"><label class="field-label" id="fAccountLabel">จ่ายจากบัญชี</label><select id="fAccount" style="display:none;"></select><div id="fAccountChips" class="acc-chips"></div></div>
+            <div style="flex:1;"><label class="field-label" id="fAccountLabel">จ่ายจากบัญชี</label><select id="fAccount" style="display:none;"></select><div id="fAccountChips" class="acc-chips"></div>
+              <div id="fAccAddBox" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
+                <div class="form-row">
+                  <div><label class="field-label">ชื่อบัญชีใหม่</label><input type="text" id="fAccAddName" placeholder="เช่น เงินสด" maxlength="30"></div>
+                  <div><label class="field-label">ยอดตอนนี้ (บาท)</label><input type="number" id="fAccAddBal" step="0.01" placeholder="0" value="0"></div>
+                </div>
+                <div style="display:flex;gap:8px;"><button type="button" class="small-btn" id="fAccAddSave">บันทึกบัญชี</button><button type="button" class="small-btn" id="fAccAddCancel">ยกเลิก</button></div>
+              </div></div>
           </div>
           <div class="form-row" id="transferFields" style="display:none;">
             <div><label class="field-label">จากบัญชี</label><select id="fFrom"></select></div>
@@ -451,6 +473,7 @@
           <button type="submit" class="submit" id="submitBtn">บันทึกรายการ</button>
           <button type="button" class="small-btn" id="cancelEditBtn" style="display:none;width:100%;margin-top:8px;padding:9px 0;">ยกเลิกการแก้ไข</button>
         </form>
+        <div id="txReview"></div>
       </div>
 
       <details class="card" id="wkCheck"><summary style="cursor:pointer;font-weight:600;font-size:14px;">✅ เช็กลิสต์ประจำสัปดาห์ <span id="wkCheckSum" class="muted" style="font-weight:400;font-size:12px;margin-left:6px;"></span></summary><div id="wkCheckBody" style="margin-top:10px;"></div></details>
@@ -1683,8 +1706,11 @@ function accIconHtml(a){ return brandIcon(a.name,'var(--'+a.color+')',a.name.sli
 function renderTxAccChips(){
   const wrap = document.getElementById('fAccountChips'), sel = document.getElementById('fAccount'); if(!wrap||!sel) return;
   wrap.innerHTML = accounts.map(a=>'<button type="button" class="acc-chip mini'+(sel.value===a.id?' on':'')+'" data-acc="'+esc(a.id)+'">'+accIconHtml(a)+'<span>'+esc(a.name)+'</span></button>').join('') +
-    '<button type="button" class="acc-chip none'+(sel.value===''?' on':'')+'" data-acc="">ไม่ระบุ (ไม่ตัดยอด)</button>';
-  wrap.querySelectorAll('.acc-chip').forEach(b=>b.onclick=()=>{ sel.value = b.dataset.acc; renderTxAccChips(); });
+    '<button type="button" class="acc-chip none'+(sel.value===''?' on':'')+'" data-acc="">ไม่ระบุ (ไม่ตัดยอด)</button>' +
+    '<button type="button" class="acc-chip none" id="fAccAddChip" style="border-style:dashed;">+ เพิ่มบัญชี</button>';
+  wrap.querySelectorAll('.acc-chip[data-acc]').forEach(b=>b.onclick=()=>{ sel.value = b.dataset.acc; renderTxAccChips(); });
+  const addChip = document.getElementById('fAccAddChip');
+  if(addChip) addChip.onclick = ()=>{ const box = document.getElementById('fAccAddBox'); box.style.display = box.style.display==='none' ? 'block' : 'none'; if(box.style.display==='block') document.getElementById('fAccAddName').focus(); };
 }
 function saveTxAccDefault(accId){ try{ const o = JSON.parse(localStorage.getItem('txAccDefaults')||'{}'); o[txAccKey()] = accId; localStorage.setItem('txAccDefaults', JSON.stringify(o)); }catch(e){} }
 function bumpAccBalance(accId, type, amount, sign){
@@ -1804,6 +1830,78 @@ function startEditTx(id){
 }
 document.getElementById('cancelEditBtn').addEventListener('click', exitEditMode);
 
+/* ---------- การ์ดทบทวนก่อนบันทึก (รายรับ/รายจ่าย) ---------- */
+function hideTxReview(){ const b=document.getElementById('txReview'); if(b) b.innerHTML=''; }
+function showTxReview(date, amount){
+  const box = document.getElementById('txReview'); if(!box) return;
+  const isInc = selectedType==='รับ';
+  const category = document.getElementById('fCategory').value;
+  const note = document.getElementById('fNote').value.trim();
+  const accId = document.getElementById('fAccount').value || null;
+  const acc = accId ? accounts.find(x=>x.id===accId) : null;
+  const old = editingTxId ? txns.find(x=>x.id===editingTxId) : null;
+  const today = todayISO();
+  const warns = [];
+  if(date!==today){
+    const diff = Math.round((new Date(today)-new Date(date))/86400000);
+    warns.push('<b>วันที่ไม่ใช่วันนี้</b> ('+(diff>0?'ย้อนหลัง '+diff+' วัน':'ล่วงหน้า '+Math.abs(diff)+' วัน')+')');
+  }
+  if(!acc) warns.push('<b>ไม่ได้เลือกบัญชี</b> ยอดบัญชีจะไม่เปลี่ยน');
+  let balHtml = '';
+  if(acc){
+    let base = Number(acc.balance||0);
+    if(old && old.accountId===acc.id) base -= (old.type==='รับ' ? Number(old.amount) : -Number(old.amount));
+    const after = base + (isInc ? amount : -amount);
+    if(after<0) warns.push('<b>ยอดบัญชีจะติดลบ</b> (฿'+fmtAmt(after)+')');
+    balHtml = '<div class="rv-bal"><span style="color:var(--muted)">ยอด '+esc(acc.name)+' หลังบันทึก</span><span>฿'+fmtAmt(Number(acc.balance||0))+' → <b style="color:var(--'+(after<Number(acc.balance||0)?'expense':'income')+')">฿'+fmtAmt(after)+'</b></span></div>';
+  }
+  const dTxt = date.split('-').reverse().join('/') + (date===today?' (วันนี้)':'');
+  box.innerHTML = '<div class="rvc'+(warns.length?' w':'')+'">'
+    +'<div class="rv-b">'+(warns.length?'ตรวจสอบก่อนบันทึก · มี '+warns.length+' จุดที่ควรดู':'ตรวจสอบก่อนบันทึก · ยังไม่ได้บันทึก')+'</div>'
+    +'<div class="rv-top"><div class="rv-amt '+(isInc?'i':'e')+'">'+(isInc?'+':'−')+'฿'+fmtAmt(amount)+'</div><div class="rv-tag">'+(isInc?'รายรับ':'รายจ่าย')+(editingTxId?' · แก้ไข':'')+'</div></div>'
+    +'<div class="rv-row"><span>หมวดหมู่</span>'+esc(category)+'</div>'
+    +'<div class="rv-row"><span>หมายเหตุ</span>'+(note?esc(note):'—')+'</div>'
+    +'<div class="rv-row"><span>วันที่</span>'+dTxt+'</div>'
+    +'<div class="rv-row"><span>บัญชี</span>'+(acc?esc(acc.name):'<b style="color:#d97706">ไม่ระบุ</b>')+'</div>'
+    +balHtml
+    +(warns.length?'<div class="rv-wn">'+warns.map(w=>'<div>⚠ '+w+'</div>').join('')+'</div>':'')
+    +'<div class="rv-act"><button type="button" class="ok" id="rvOk">'+(editingTxId?'อัปเดต':'บันทึก')+'</button><button type="button" id="rvEdit">✎ แก้ไข</button><button type="button" class="no" id="rvNo">ยกเลิก</button></div>'
+    +'</div>';
+  document.getElementById('rvOk').onclick = ()=>{ window._txOk = true; document.getElementById('txForm').requestSubmit(); };
+  document.getElementById('rvEdit').onclick = ()=>{ hideTxReview(); document.getElementById('fAmount').focus(); };
+  document.getElementById('rvNo').onclick = ()=>{ hideTxReview(); if(editingTxId) exitEditMode(); else { document.getElementById('fAmount').value=''; document.getElementById('fNote').value=''; } };
+  box.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+document.getElementById('txForm').addEventListener('click', hideTxReview);
+document.getElementById('txForm').addEventListener('input', hideTxReview);
+document.getElementById('txForm').addEventListener('change', hideTxReview);
+
+let undoToastTimer;
+function showUndoToast(txId, msg, sub){
+  let t = document.getElementById('undoToast');
+  if(!t){
+    t = document.createElement('div'); t.id='undoToast';
+    t.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translate(-50%,12px);opacity:0;transition:opacity .2s,transform .2s;z-index:210;display:flex;align-items:center;gap:12px;background:#1e293b;color:#fff;border-radius:12px;padding:11px 14px;font-size:13px;box-shadow:0 8px 24px rgba(15,23,42,.3);max-width:92vw;';
+    document.body.appendChild(t);
+  }
+  t.innerHTML = '<span style="width:22px;height:22px;border-radius:50%;background:#22c55e;display:grid;place-items:center;font-size:13px;flex:none;">✓</span><span>'+esc(msg)+(sub?'<span style="display:block;color:#94a3b8;font-size:11.5px;">'+esc(sub)+'</span>':'')+'</span><button type="button" id="undoBtn" style="background:none;border:0;color:#fca5a5;font-weight:700;font-size:12.5px;cursor:pointer;white-space:nowrap;">ลบรายการนี้</button>';
+  t.style.pointerEvents='auto';
+  requestAnimationFrame(()=>{ t.style.opacity='1'; t.style.transform='translate(-50%,0)'; });
+  const hide = ()=>{ t.style.opacity='0'; t.style.transform='translate(-50%,12px)'; t.style.pointerEvents='none'; };
+  clearTimeout(undoToastTimer); undoToastTimer = setTimeout(hide, 8000);
+  document.getElementById('undoBtn').onclick = async ()=>{
+    hide();
+    const row = txns.find(x=>x.id===txId); if(!row) return;
+    const viaRpc = row.accountId && txAccReady;
+    const {error} = viaRpc ? await sb.rpc('app_delete_transaction', {p_id:txId}) : await sb.from('app_transactions').delete().eq('id', txId);
+    if(error){ showError('ลบไม่สำเร็จ: '+error.message); return; }
+    if(viaRpc) bumpAccBalance(row.accountId, row.type, row.amount, -1);
+    txns = txns.filter(x=>x.id!==txId);
+    renderActionTab(); renderOverview(); renderPortfolioTab();
+    showToast('ลบรายการแล้ว','','info');
+  };
+}
+
 document.getElementById('txForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
   const submitBtn = document.getElementById('submitBtn');
@@ -1812,6 +1910,8 @@ document.getElementById('txForm').addEventListener('submit', async (e)=>{
   const amount = parseFloat(document.getElementById('fAmount').value);
   if(!amount || amount<=0){ submitBtn.disabled=false; return; }
   if(guardLocked(date)){ submitBtn.disabled=false; return; }
+  if(selectedType!=='โอน' && !window._txOk){ showTxReview(date, amount); submitBtn.disabled=false; return; }
+  window._txOk = false; hideTxReview();
   let okMsg = 'บันทึกสำเร็จแล้ว', okSub = '', okKind = 'ok';
 
   if(selectedType==='โอน'){
@@ -1839,7 +1939,6 @@ document.getElementById('txForm').addEventListener('submit', async (e)=>{
     const accId = document.getElementById('fAccount').value || null;
     if(accId){
       const acc = accounts.find(x=>x.id===accId);
-      if(selectedType==='จ่าย' && acc && Number(acc.balance||0) - amount < 0 && !confirm('⚠ ยอด '+acc.name+' จะติดลบ (฿'+fmtAmt(Number(acc.balance||0)-amount)+')\n\nยืนยันบันทึกต่อไหม?')){ submitBtn.disabled=false; return; }
     }
     const isEdit = !!editingTxId;
     const txId = isEdit ? editingTxId : uid();
@@ -1865,6 +1964,7 @@ document.getElementById('txForm').addEventListener('submit', async (e)=>{
       okMsg = 'แก้ไขรายการแล้ว'; okKind = 'info';
     }else{
       txns.push({id:txId, date, type:selectedType, amount, category, note, accountId:eff});
+      window._lastNewTx = txId;
       if(eff) bumpAccBalance(eff, selectedType, amount, 1);
       okMsg = selectedType==='จ่าย' ? 'จ่ายสำเร็จแล้ว' : 'บันทึกรายรับสำเร็จแล้ว';
       okSub = '฿'+fmtAmt(amount)+(eff ? ' · '+accNameOf(eff) : '');
@@ -1877,7 +1977,7 @@ document.getElementById('txForm').addEventListener('submit', async (e)=>{
   document.getElementById('fNote').value='';
   refreshPfAdjust();
   submitBtn.disabled=false;
-  showToast(okMsg, okSub, okKind);
+  if(window._lastNewTx){ showUndoToast(window._lastNewTx, okMsg, okSub); window._lastNewTx=null; } else showToast(okMsg, okSub, okKind);
 });
 
 function allMonthKeys(){
@@ -2024,24 +2124,41 @@ document.getElementById('accAddBtn').onclick = ()=>{
   if(f.style.display==='block') document.getElementById('accAddName').focus();
 };
 document.getElementById('accAddCancel').onclick = ()=>{ document.getElementById('accAddForm').style.display='none'; };
+async function createAccount(name, balance, purpose){
+  name = (name||'').trim();
+  if(!name) return false;
+  if(accounts.some(a=>a.name.trim().toLowerCase()===name.toLowerCase())){ showError('มีบัญชีชื่อ "'+name+'" อยู่แล้ว'); return false; }
+  purpose = (purpose||'').trim() || (/เงินสด|cash/i.test(name) ? 'เงินสดในมือ (ธนบัตร)' : '');
+  balance = Number(balance)||0;
+  const id = (/เงินสด|^cash$/i.test(name) && !accounts.some(a=>a.id==='cash')) ? 'cash' : 'acc-'+Date.now().toString(36);
+  const used = accounts.map(a=>a.color), color = ['teal','rose','slate','blue','purple','amber'].find(c=>!used.includes(c)) || 'teal';
+  const {error} = await sb.from('app_accounts').insert({id, name, purpose, color, balance});
+  if(error){ showError('เพิ่มบัญชีไม่สำเร็จ: '+error.message); return false; }
+  accounts.push({id, name, purpose, color, balance, allocations:[]});
+  populateAccountSelects(); renderTxAccChips(); renderOverview();
+  showToast('เพิ่มบัญชีแล้ว', name+' · ฿'+fmtAmt(balance));
+  return true;
+}
 document.getElementById('accAddForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
   const btn = document.getElementById('accAddSave'); btn.disabled = true;
-  const name = document.getElementById('accAddName').value.trim();
-  const purpose = document.getElementById('accAddPurpose').value.trim() || (/เงินสด|cash/i.test(name) ? 'เงินสดในมือ (ธนบัตร)' : '');
-  const balance = parseFloat(document.getElementById('accAddBal').value) || 0;
-  if(!name){ btn.disabled=false; return; }
-  if(accounts.some(a=>a.name.trim().toLowerCase()===name.toLowerCase())){ showError('มีบัญชีชื่อ "'+name+'" อยู่แล้ว'); btn.disabled=false; return; }
-  let id = (/เงินสด|^cash$/i.test(name) && !accounts.some(a=>a.id==='cash')) ? 'cash' : 'acc-'+Date.now().toString(36);
-  const colorsUsed = accounts.map(a=>a.color), color = ['teal','rose','slate','blue','purple','amber'].find(c=>!colorsUsed.includes(c)) || 'teal';
-  const {error} = await sb.from('app_accounts').insert({id, name, purpose, color, balance});
-  if(error){ showError('เพิ่มบัญชีไม่สำเร็จ: '+error.message); btn.disabled=false; return; }
-  accounts.push({id, name, purpose, color, balance, allocations:[]});
-  document.getElementById('accAddForm').reset(); document.getElementById('accAddForm').style.display='none';
-  populateAccountSelects(); renderTxAccChips(); renderOverview();
+  const ok = await createAccount(document.getElementById('accAddName').value, document.getElementById('accAddBal').value, document.getElementById('accAddPurpose').value);
+  if(ok){ document.getElementById('accAddForm').reset(); document.getElementById('accAddForm').style.display='none'; }
   btn.disabled = false;
-  showToast('เพิ่มบัญชีแล้ว', name+' · ฿'+fmtAmt(balance));
 });
+async function saveActionAccAdd(){
+  const btn = document.getElementById('fAccAddSave'); btn.disabled = true;
+  const ok = await createAccount(document.getElementById('fAccAddName').value, document.getElementById('fAccAddBal').value, '');
+  if(ok){
+    document.getElementById('fAccAddName').value=''; document.getElementById('fAccAddBal').value='0';
+    document.getElementById('fAccAddBox').style.display='none';
+    const nw = accounts[accounts.length-1]; if(nw){ document.getElementById('fAccount').value = nw.id; renderTxAccChips(); }   // เลือกบัญชีใหม่ให้เลย
+  }
+  btn.disabled = false;
+}
+document.getElementById('fAccAddSave').onclick = saveActionAccAdd;
+document.getElementById('fAccAddCancel').onclick = ()=>{ document.getElementById('fAccAddBox').style.display='none'; };
+['fAccAddName','fAccAddBal'].forEach(id=>document.getElementById(id).addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); saveActionAccAdd(); } }));
 document.querySelectorAll('#actSeg button').forEach(b=>{ b.onclick = ()=>setActTab(b.dataset.actab); });
 setActTab(actTab);
 document.getElementById('pfForm').addEventListener('submit', async (e)=>{
