@@ -120,6 +120,16 @@
   #reserveSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;}
   #reserveSummary .reserve-card{margin-bottom:0;}
   #reserveSummary > .notice{grid-column:1/-1;}
+  .acc-card.pr-card{cursor:pointer;}
+  .acc-card.pr-on{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue);}
+  .pr-chip{font:inherit;font-size:11.5px;font-weight:600;border:0;border-radius:20px;padding:3px 10px;cursor:pointer;background:var(--bg);color:var(--muted);}
+  .pr-chip.up{background:var(--income-soft);color:var(--income);}
+  .pr-chip.down{background:var(--expense-soft);color:var(--expense);}
+  .pr-panel{border:1px solid var(--blue);border-radius:12px;padding:14px 16px;margin-top:12px;font-size:13px;}
+  .pr-line{display:flex;justify-content:space-between;gap:10px;padding:4px 0;}
+  .pr-big{font-size:23px;font-weight:700;margin-top:6px;}
+  .pr-track{height:9px;border-radius:99px;background:var(--expense-soft);overflow:hidden;margin:9px 0 4px;}
+  .pr-track i{display:block;height:100%;background:var(--income);}
   .hold-grp{border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
   .hold-card{border-top:1px solid var(--border);padding:10px 0;}
   .hold-card:first-of-type{border-top:none;}
@@ -395,6 +405,7 @@
           <div id="portfolioDonutLegend" style="flex:1;min-width:150px;display:flex;flex-direction:column;gap:7px;font-size:12.5px;"></div>
         </div>
         <div class="acc-list" id="overviewPortfolioList"></div>
+        <div id="portRoundPanel"></div>
         <div id="holdingsBox" style="margin-top:20px;"></div>
       </div>
 
@@ -755,7 +766,7 @@ async function loadAllData(){
     currentPortfolio = seedCur;
   }else{
     const r = curRows[0];
-    currentPortfolio = {thai_stock:Number(r.thai_stock), tfex:Number(r.tfex||0), mega_stock:Number(r.mega_stock), forex:Number(r.forex), crypto:Number(r.crypto), cash:Number(r.cash), total:0};
+    currentPortfolio = {valueDates:r.value_dates||{}, thai_stock:Number(r.thai_stock), tfex:Number(r.tfex||0), mega_stock:Number(r.mega_stock), forex:Number(r.forex), crypto:Number(r.crypto), cash:Number(r.cash), total:0};
     tfexReady = ('tfex' in r);
     currentPortfolio.total = OVERVIEW_ASSET_DEFS.map(d=>d.key).reduce((s,k)=>s+Number(currentPortfolio[k]||0),0);
   }
@@ -859,6 +870,7 @@ async function init(){
   await loadReserveLog();
   await loadHoldings();
   await loadNetworth();
+  await loadRounds();
   activeMonth = todayISO().slice(0,7);
   selectedYear = Number(todayISO().slice(0,4));
   selectedPfYear = selectedYear;
@@ -1137,6 +1149,135 @@ async function refreshPrices(){
   renderHoldings();
 }
 
+/* ---------- รอบของพอร์ต (กำไร/ขาดทุนต่อรอบ) ---------- */
+// ยอดยกมา = ยอดพอร์ต "ก่อน" รายการฝาก/ถอนของวันเริ่มรอบ → รายการตั้งแต่วันเริ่มเป็นต้นไปนับในรอบนี้
+const ROUND_PORTS = {forex:['Forex'], tfex:['TFEX','S50','MGO'], thai_stock:['SET'], mega_stock:['US Stock']};
+let rounds = [], roundsReady = false, roundOpen = null, roundForm = null, roundList = false;   // roundForm = 'new' | 'edit'
+async function loadRounds(){
+  try{
+    const rows = await fetchAll('app_port_rounds');
+    rounds = rows.map(r=>({port:r.port, start:String(r.start_date).slice(0,10), opening:Number(r.opening)}));
+    roundsReady = true;
+  }catch(e){ console.warn('app_port_rounds:', e); rounds = []; roundsReady = false; }
+}
+function currentRound(key){ return rounds.filter(r=>r.port===key).sort((a,b)=>b.start.localeCompare(a.start))[0] || null; }
+function roundRows(key, start){ return ptxns.filter(p=>ROUND_PORTS[key].includes(p.account) && p.date>=start && p.date<=todayISO()).sort((a,b)=>b.date.localeCompare(a.date)); }
+function roundCalc(key, start, opening){
+  const rows = roundRows(key, start);
+  const dep = rows.reduce((a,p)=>a+Number(p.expense||0),0), wd = rows.reduce((a,p)=>a+Number(p.income||0),0);
+  const now = Number(currentPortfolio[key]||0), cap = opening+dep, pl = now+wd-cap;
+  return {rows, dep, wd, now, cap, pl, pct: cap>0 ? pl/cap*100 : null};
+}
+function roundSign(n){ return Math.abs(n)<0.005 ? '' : (n<0?'−':'+'); }
+function roundColor(n){ return Math.abs(n)<0.005 ? 'var(--muted)' : (n<0?'var(--expense)':'var(--income)'); }
+function roundDMY(iso){ return formatDMY(iso); }
+function roundChipHtml(key){
+  if(!ROUND_PORTS[key] || !roundsReady && key!=='tfex') return '';
+  const r = currentRound(key);
+  let cls = '', txt = 'ตั้งรอบ ›';
+  if(!roundsReady) txt = 'ต้องรัน SQL ›';
+  else if(r){
+    const c = roundCalc(key, r.start, r.opening);
+    if(c.pct===null) txt = 'ดูรอบ ›';
+    else{
+      cls = Math.abs(c.pl)<0.005 ? '' : (c.pl<0?' down':' up');
+      txt = HIDE ? MASK+' ›' : (c.pl<0?'▼ ':(c.pl>0?'▲ ':''))+Math.abs(c.pct).toFixed(1)+'% ›';
+    }
+  }
+  return '<button type="button" class="pr-chip'+cls+'" data-round="'+key+'" aria-expanded="'+(roundOpen===key)+'">'+txt+'</button>';
+}
+function toggleRound(key){
+  roundOpen = roundOpen===key ? null : key; roundForm = null; roundList = false;
+  renderOverviewPortfolioList();
+}
+function bindRoundCards(){
+  document.querySelectorAll('#overviewPortfolioList [data-round]').forEach(btn=>{
+    const card = btn.closest('.acc-card'), key = btn.dataset.round;
+    card.classList.add('pr-card'); card.classList.toggle('pr-on', roundOpen===key);
+    card.addEventListener('click', e=>{ if(e.target.closest('input')) return; toggleRound(key); });
+  });
+}
+function renderRoundPanel(){
+  const el = document.getElementById('portRoundPanel'); if(!el) return;
+  const key = roundOpen;
+  if(!key){ el.innerHTML = ''; return; }
+  const name = ASSET_DEFS.find(d=>d.key===key).name;
+  if(!roundsReady){ el.innerHTML = '<div class="pr-panel">ยังใช้งานไม่ได้ — ต้องรันไฟล์ <b>k1_port_rounds.sql</b> ใน Supabase แล้วรีเฟรชหน้า</div>'; return; }
+  const r = currentRound(key);
+  const form = roundForm || (r ? null : 'new');
+  const line = (k,v)=>'<div class="pr-line"><span style="color:var(--muted)">'+k+'</span><span>'+v+'</span></div>';
+  let h = '<div class="pr-panel"><div class="pr-line"><b>'+name+' '+(r?'รอบปัจจุบัน':'· ยังไม่ตั้งรอบ')+'</b><span style="color:var(--muted)">'+(r?'ตั้งแต่ '+roundDMY(r.start):'')+'</span></div>';
+  if(r){
+    const c = roundCalc(key, r.start, r.opening);
+    h += '<div class="pr-big" style="color:'+roundColor(c.pl)+'">'+(HIDE?MASK:roundSign(c.pl)+'฿'+fmtAmt(Math.abs(c.pl))+(c.pct===null?'':' ('+roundSign(c.pl)+Math.abs(c.pct).toFixed(1)+'%)'))+'</div>';
+    if(!HIDE && c.cap>0){
+      const left = (c.now+c.wd)/c.cap*100;
+      h += '<div class="pr-track"><i style="width:'+Math.max(0,Math.min(100,left))+'%"></i></div><div class="hold-sub">'+(c.wd?'มูลค่าตอนนี้ + ที่ถอน = ':'เงินเหลือ ')+left.toFixed(1)+'% ของเงินต้น</div>';
+    }
+    h += '<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:6px;">' +
+      (r.opening ? line('ยอดยกมา','฿'+mAmt(r.opening)) : '') + line('ฝากเข้ารวม','฿'+mAmt(c.dep)) + line('ถอนออกรวม','฿'+mAmt(c.wd)) + line('มูลค่าตอนนี้','฿'+mAmt(c.now));
+    const at = (currentPortfolio.valueDates||{})[key];
+    h += '<div class="hold-sub">'+(at?'ยอดเปลี่ยนล่าสุด '+roundDMY(at):'ยังไม่มีวันที่เปลี่ยนยอด (จะเริ่มจดเมื่อแก้ยอดครั้งถัดไป)')+'</div></div>';
+    if(roundList) h += '<div style="margin-top:8px;border-top:1px solid var(--border);padding-top:4px;">'+(c.rows.length ? c.rows.map(p=>line(roundDMY(p.date)+' · '+(Number(p.expense)>0?'ฝาก':'ถอน')+(p.note?' · '+esc(p.note):''), (Number(p.expense)>0?'+':'−')+'฿'+mAmt(Number(p.expense)||Number(p.income)))).join('') : '<div class="empty-note">ยังไม่มีรายการฝาก/ถอนในรอบนี้</div>')+'</div>';
+  }
+  if(form){
+    const today = todayISO();
+    let start = today, opening = 0;
+    if(form==='edit'){ start = r.start; opening = r.opening; }
+    else if(r){ const t = roundCalc(key, today, 0); opening = Math.max(0, Math.round((t.now - t.dep + t.wd)*100)/100); }
+    else { const d = ptxns.filter(p=>ROUND_PORTS[key].includes(p.account) && Number(p.expense)>0 && p.date<=today).map(p=>p.date).sort(); if(d.length) start = d[d.length-1]; }
+    h += '<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">' +
+      '<div class="form-row"><div><label class="field-label" for="prStart">วันเริ่มรอบ</label><input type="date" id="prStart" max="'+today+'" value="'+start+'"></div>' +
+      '<div><label class="field-label" for="prOpen">ยอดยกมา (บาท)</label><input type="'+(HIDE?'password':'number')+'" step="any" min="0" id="prOpen" value="'+opening+'"></div></div>' +
+      '<div class="hold-sub">ยอดยกมา = ยอดพอร์ตก่อนฝาก/ถอนของวันเริ่ม · เริ่มจากพอร์ตว่างใส่ 0</div>' +
+      '<div id="prPreview" style="margin:8px 0;" aria-live="polite"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="small-btn" id="prSave">บันทึกรอบ</button>' +
+      (r ? '<button type="button" class="small-btn" id="prCancel">ยกเลิก</button>' : '') +
+      (form==='edit' ? '<button type="button" class="small-btn" id="prDel" style="color:var(--expense)">ลบรอบนี้</button>' : '') + '</div></div>';
+  } else {
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button type="button" class="small-btn" id="prList">'+(roundList?'ซ่อนรายการ':'ดูรายการ')+'</button><button type="button" class="small-btn" id="prEdit">แก้รอบ</button><button type="button" class="small-btn" id="prNew">เริ่มรอบใหม่</button></div>';
+  }
+  el.innerHTML = h+'</div>';
+  const on = (id,fn)=>{ const b = document.getElementById(id); if(b) b.onclick = fn; };
+  on('prList', ()=>{ roundList = !roundList; renderRoundPanel(); });
+  on('prEdit', ()=>{ roundForm = 'edit'; renderRoundPanel(); });
+  on('prNew', ()=>{ roundForm = 'new'; renderRoundPanel(); });
+  on('prCancel', ()=>{ roundForm = null; renderRoundPanel(); });
+  on('prDel', ()=>deleteRound(key, r));
+  on('prSave', ()=>saveRound(key, r, form));
+  if(form){
+    const preview = ()=>{
+      const s = document.getElementById('prStart').value, o = parseFloat(document.getElementById('prOpen').value)||0;
+      const c = s ? roundCalc(key, s, o) : null;
+      document.getElementById('prPreview').innerHTML = !c || HIDE ? '' : 'ตัวอย่าง: ฝาก ฿'+fmtAmt(c.dep)+' · ถอน ฿'+fmtAmt(c.wd)+' → <b style="color:'+roundColor(c.pl)+'">'+roundSign(c.pl)+'฿'+fmtAmt(Math.abs(c.pl))+(c.pct===null?'':' ('+roundSign(c.pl)+Math.abs(c.pct).toFixed(1)+'%)')+'</b>';
+    };
+    ['prStart','prOpen'].forEach(id=>document.getElementById(id).addEventListener('input', preview));
+    preview();
+  }
+}
+async function saveRound(key, r, form){
+  const start = document.getElementById('prStart').value;
+  const raw = document.getElementById('prOpen').value.trim(), opening = raw==='' ? 0 : Number(raw);
+  if(!start || start>todayISO()){ showError('เลือกวันเริ่มรอบ (ไม่เกินวันนี้)'); return; }
+  if(!(opening>=0)){ showError('ยอดยกมาต้องเป็น 0 หรือมากกว่า'); return; }
+  if(form==='new' && r && start<=r.start){ showError('รอบใหม่ต้องเริ่มหลังวันที่ '+roundDMY(r.start)+' — ถ้าจะแก้รอบเดิมให้กด "แก้รอบ"'); return; }
+  const prev = rounds.filter(x=>x.port===key && r && x.start<r.start);
+  if(form==='edit' && prev.some(x=>x.start>=start)){ showError('วันเริ่มต้องอยู่หลังรอบก่อนหน้า'); return; }
+  const btn = document.getElementById('prSave'); btn.disabled = true;
+  const row = {port:key, start_date:start, opening};
+  // แก้รอบ = update แถวเดิมในคำสั่งเดียว (ไม่ลบก่อนเพิ่ม กันข้อมูลหายถ้าเน็ตหลุด)
+  const {error} = form==='edit' ? await sb.from('app_port_rounds').update(row).eq('port', key).eq('start_date', r.start)
+    : await sb.from('app_port_rounds').insert(row);
+  if(error){ showError('บันทึกรอบไม่สำเร็จ: '+error.message); btn.disabled = false; return; }
+  await loadRounds(); roundForm = null; renderOverviewPortfolioList(); showToast('บันทึกรอบแล้ว');
+}
+async function deleteRound(key, r){
+  if(!confirm('ลบรอบที่เริ่ม '+roundDMY(r.start)+' ? (รายการฝาก/ถอนไม่ถูกลบ)')) return;
+  const {error} = await sb.from('app_port_rounds').delete().eq('port', key).eq('start_date', r.start);
+  if(error){ showError('ลบรอบไม่สำเร็จ: '+error.message); return; }
+  await loadRounds(); roundForm = null; renderOverviewPortfolioList();
+}
+
 /* ---------- ซ่อน/แสดงตัวเลข (จำค่าล่าสุดในเบราว์เซอร์นี้) ---------- */
 function applyHideAmt(hide, rerender){
   HIDE = hide;
@@ -1361,7 +1502,7 @@ function openNwForm(mode){
           if(Math.abs(v-Number(a.balance||0))>0.0001){ const {error} = await sb.from('app_accounts').update({balance:v}).eq('id',a.id); if(error) throw new Error(error.message); a.balance = v; }
         }
         const patch = {};
-        NW_KEYS.forEach(k=>{ const v = num('nwf_'+k); if(Math.abs(v-Number(currentPortfolio[k]||0))>0.0001){ patch[k]=v; currentPortfolio[k]=v; } });
+        NW_KEYS.forEach(k=>{ const v = num('nwf_'+k); if(Math.abs(v-Number(currentPortfolio[k]||0))>0.0001){ patch[k]=v; currentPortfolio[k]=v; touchValueDate(k); } });
         if(Object.keys(patch).length){
           currentPortfolio.total = OVERVIEW_ASSET_DEFS.reduce((s,d)=>s+Number(currentPortfolio[d.key]||0),0);
           patch.total = currentPortfolio.total;
@@ -1604,13 +1745,14 @@ function renderOverviewPortfolioList(){
   wrap.innerHTML = OVERVIEW_ASSET_DEFS.map(d=>{
     return '<div class="acc-card"><div class="acc-top">'+brandIcon(d.key==='thai_stock'?'SET':(d.key==='tfex'?'TFEX':d.name),'var(--'+d.color+')',(d.ic||d.name.slice(0,2).toUpperCase()),d.key==='crypto')+'' +
       '<div><div class="acc-name">'+d.name+'</div><div class="acc-purpose">ยอดปัจจุบันในพอร์ต</div></div></div>' +
-      '<div class="acc-bal">฿'+mInput('ov-asset-input','data-asset="'+d.key+'"',(currentPortfolio[d.key]||0))+'</div></div>';
+      '<div class="acc-bal">฿'+mInput('ov-asset-input','data-asset="'+d.key+'"',(currentPortfolio[d.key]||0))+'</div>'+roundChipHtml(d.key)+'</div>';
   }).join('') +
     '<div class="acc-card" style="opacity:.7;"><div class="acc-top"><div class="acc-icon" style="background:var(--slate)">เง</div>' +
     '<div><div class="acc-name">เงินสด</div><div class="acc-purpose">รวมจาก My Accounts ด้านบนแล้ว</div></div></div>' +
     '<div class="acc-bal">฿'+mAmt(accountsTotal())+'</div></div>';
   wrap.querySelectorAll('.ov-asset-input').forEach(inp=>{
     inp.addEventListener('change', async ()=>{
+      if(Number(currentPortfolio[inp.dataset.asset]||0)!==(parseFloat(inp.value)||0)) touchValueDate(inp.dataset.asset);
       currentPortfolio[inp.dataset.asset] = parseFloat(inp.value)||0;
       currentPortfolio.total = OVERVIEW_ASSET_DEFS.reduce((s,d)=>s+Number(currentPortfolio[d.key]||0),0);
       const {error} = await sb.from('app_portfolio_current').update({[inp.dataset.asset]: currentPortfolio[inp.dataset.asset], total: currentPortfolio.total}).eq('id','current');
@@ -1618,6 +1760,8 @@ function renderOverviewPortfolioList(){
       renderOverview();
     });
   });
+  bindRoundCards();
+  renderRoundPanel();
   renderPortfolioDonut();
   renderHoldings();
 }
@@ -1769,8 +1913,10 @@ function getPfOverride(boxId){
   if(isNaN(v) || Math.abs(v-calc)<0.005) return null;
   return {key:inp.dataset.key, value:v};
 }
+function touchValueDate(key){ currentPortfolio.valueDates = Object.assign({}, currentPortfolio.valueDates, {[key]:todayISO()}); }
 async function applyPfOverride(ov){
   if(!ov) return;
+  if(currentPortfolio.valueDates && Number(currentPortfolio[ov.key]||0)!==ov.value) touchValueDate(ov.key);
   currentPortfolio[ov.key] = ov.value;
   currentPortfolio.total = OVERVIEW_ASSET_DEFS.reduce((a,d)=>a+Number(currentPortfolio[d.key]||0),0);
   const {error} = await sb.from('app_portfolio_current').update({[ov.key]:ov.value, total:currentPortfolio.total}).eq('id','current');
@@ -2680,7 +2826,7 @@ async function refreshTransferState(){
   reserves = resRows.map(r=>({id:r.id, name:r.name, initial:Number(r.initial), current:Number(r.current), topup:Number(r.topup), maxTopups:Number(r.max_topups), used:Number(r.used)}));
   if(curRows.length){
     const r = curRows[0];
-    currentPortfolio = {thai_stock:Number(r.thai_stock), tfex:Number(r.tfex||0), mega_stock:Number(r.mega_stock), forex:Number(r.forex), crypto:Number(r.crypto), cash:Number(r.cash), total:0};
+    currentPortfolio = {valueDates:r.value_dates||{}, thai_stock:Number(r.thai_stock), tfex:Number(r.tfex||0), mega_stock:Number(r.mega_stock), forex:Number(r.forex), crypto:Number(r.crypto), cash:Number(r.cash), total:0};
     tfexReady = ('tfex' in r);
     currentPortfolio.total = OVERVIEW_ASSET_DEFS.map(d=>d.key).reduce((s,k)=>s+Number(currentPortfolio[k]||0),0);
   }
